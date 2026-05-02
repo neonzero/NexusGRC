@@ -132,7 +132,7 @@ cd ..
 # Initialize backend Go modules
 cd backend
 go mod init github.com/neonzero/unified-grc-platform/backend
-go get github.com/osgochina/dblayer/go-prisma  # or similar ORM
+go get github.com/volatiletech/sqlboiler  # or similar ORM - TODO: Replace with sqlc per companion
 cd ..
 
 # Initialize api-gateway
@@ -376,6 +376,130 @@ git commit -m 'Initial monorepo structure for Unified GRC Platform'
 - Use context propagation for async operations (Kafka consumers)
 - Sample at 100% for critical paths, lower sampling for high-volume ops
 
+
+
+## Missing Specifics Addressed (per Review Notes)
+
+### ULID Strategy
+**Decision**: Use ULIDs (Universally Unique Lexicographically Sortable Identifier) for all entity IDs
+- Provides sortable UUIDs that are more efficient than UUIDv4 for database indexing
+- 128-bit compatibility with UUID format
+- Generated consistently across all services
+- Libraries: github.com/oklog/ulid (Go) or ulid.js (JavaScript/TypeScript)
+
+### PostgreSQL Row-Level Security (RLS)
+**Decision**: Implement RLS for tenant isolation at the database level
+- Complements application-level tenant isolation
+- Provides defense-in-depth for multi-tenant security
+- Policies defined per tenant_id in JWT claims
+- Applied to all tables containing tenant-specific data
+
+### Unified Relationships Table
+**Decision**: Centralized `relationships` table to manage object-to-object connections
+- Schema: `(id ULID, source_id ULID, target_id ULID, relationship_type VARCHAR, metadata JSONB, created_at TIMESTAMP, updated_at TIMESTAMP)`
+- Indexes on `(source_id, relationship_type)` and `(target_id, relationship_type)` for efficient traversal
+- Enables complex graph queries while maintaining relational integrity
+- Soft-delete support via `deleted_at` timestamp
+
+### Transactional Outbox Pattern
+**Decision**: Use transactional outbox for reliable event publishing
+- Ensures atomicity between state changes and event publication
+- Events stored in `outbox_events` table within same transaction as business logic
+- Separate publisher service reads from outbox and sends to message broker
+- Guarantees at-least-once delivery with deduplication downstream
+
+### Event Table Schema
+**Decision**: Standardized event sourcing table structure
+- Table: `event_store` with columns: `(id ULID, aggregate_type VARCHAR, aggregate_id ULID, event_type VARCHAR, event_data JSONB, metadata JSONB, occurred_at TIMESTAMP, recorded_at TIMESTAMP)`
+- Indexes on `(aggregate_type, aggregate_id, occurred_at)` for stream reconstruction
+- Append-only design with immutable records
+- Supports both business events and system/audit events
+
+### Evidence Presigned URL Flow
+**Decision**: Time-limited presigned URLs for secure evidence access
+- Evidence stored in MinIO/S3 with bucket-level encryption
+- Access via time-limited presigned URLs (e.g., 15 minutes)
+- URLs generated on-demand with proper authorization checks
+- Supports both upload and download operations
+- Audit logging of all presigned URL generation and usage
+
+### Server-Sent Events (SSE) for Real-Time Updates
+**Decision**: SSE endpoint for real-time UI updates where appropriate
+- Lightweight alternative to WebSockets for server-to-client streaming
+- Automatic reconnection handling in clients
+- Used for: workflow status updates, notification streams, live dashboard metrics
+- Falls back to polling for environments where SSE is not supported
+- Integration with authentication via JWT in headers
+
+### Concrete Feature Flags Approach
+**Decision**: Use Unleash or similar feature flag service with local fallback
+- MVP: Simple in-memory flag service with YAML configuration
+- Scaling path: Unleash hosted service or self-managed instance
+- Flag evaluation middleware in all services
+- Granular control: user-level, tenant-level, percentage-based rollouts
+- Integration with CI/CD for automated flag promotion
+
+### 12-Week Vertical Slice Roadmap
+**Decision**: Focused MVP delivering end-to-end risk management workflow
+- Week 1-2: Project setup, authentication, shared kernel basics
+- Week 3-4: Control creation, basic risk assessment workflow
+- Week 5-6: Evidence collection, basic compliance mapping
+- Week 7-8: Audit lifecycle management, finding creation
+- Week 9-10: Remediation tracking, reporting basics
+- Week 11-12: Performance optimization, security hardening, feedback incorporation
+- Vertical slice: From risk identification to remediation tracking for one risk type
+
+### Makefile / CLI Commands
+**Decision**: Standardized development workflow via Makefile
+- Targets: `make dev` (local stack), `make test` (unit tests), `make build` (binaries)
+- `make migrate-up/down` for database migrations
+- `make generate` for code generation (sqlc, OpenAPI clients)
+- `make lint` and `make fmt` for code quality
+- `make docker-build` and `make docker-compose-up` for container workflows
+
+### Concrete DB Indexes
+**Decision**: Strategic indexing for query performance
+- ULID primary keys (automatically indexed)
+- Foreign key indexes on all relationship columns
+- Composite indexes for common query patterns:
+  - `(tenant_id, created_at)` for temporal queries
+  - `(status, tenant_id)` for filtering dashboards
+  - `(object_type, tenant_id)` for object listings
+  - Specific indexes for search fields as needed
+- Regular index usage monitoring via `pg_stat_user_indexes`
+
+### Frontend Monorepo Packages
+**Decision**: Clearly delineated frontend packages in `/frontend/packages`
+- `@platform/ui`: Shared React components (buttons, forms, modals, tables)
+- `@platform/hooks`: Custom React hooks for data fetching, auth, etc.
+- `@platform/utils`: Utility functions (date formatting, validation helpers)
+- `@platform/config`: Runtime configuration and constants
+- `@platform/api`: Generated API clients from OpenAPI specs
+- Each package with independent versioning where beneficial
+
+### Contract Test Tools
+**Decision**: Use Schemathesis and Dredd for contract validation
+- Schemathesis: Property-based testing for OpenAPI 3.1 APIs
+- Dredd: HTTP API validation framework for endpoint-by-endpoint validation
+- Integrated into CI pipeline to prevent contract drift
+- Mock server generation for frontend development independence
+- Contract tests run against both stubbed and real implementations
+
+### E2E Tool
+**Decision**: Playwright for end-to-end testing
+- Chosen for reliability, auto-waiting, and tracing capabilities
+- Tests structured by user journey: risk assessor, auditor, compliance officer
+- Parallel test execution for faster feedback
+- Integration with CI pipeline for pre-merge validation
+- Visual testing for critical UI components where appropriate
+
+### Code Generation Tools
+**Decision**: Automated generation for boilerplate and contracts
+- sqlc: Type-safe Go code from SQL queries
+- openapi-generator: TypeScript clients from OpenAPI 3.1 specs
+- protoc: Go code from protobuf definitions (if using gRPC internally)
+- go:generate directives for seamless integration
+- Template customization for project-specific conventions
 ## Summary
 
 This architecture document captures the key decisions for the Unified GRC Platform based on:
