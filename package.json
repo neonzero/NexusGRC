@@ -1,0 +1,20 @@
+{
+  "name": "nexusgrc-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "description": "NexusGRC integrated audit and GRC MVP prototype",
+  "scripts": {
+    "dev": "npm --prefix apps/web run dev",
+    "build": "npm --prefix apps/web run build",
+    "lint": "npm --prefix apps/web run lint",
+    "test": "npm --prefix apps/web run test",
+    "e2e": "playwright test",
+    "generate": "node scripts/generate-api-client.mjs",
+    "compose:up": "docker compose up --build",
+    "compose:down": "docker compose down",
+    "demo:reset": "node scripts/demo-reset.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1"
+  }
+}
