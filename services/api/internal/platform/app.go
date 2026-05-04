@@ -14,21 +14,30 @@ import (
 	"time"
 
 	"github.com/oklog/ulid/v2"
+	"go.uber.org/zap"
 )
 
 type Config struct {
-	CORSOrigin  string
-	Version     string
-	MinIOHealth string
-	RedisAddr   string
+	CORSOrigin      string
+	Version         string
+	MinIOHealth     string
+	RedisAddr       string
+	JWTSecret       string
+	EnableTelemetry bool
+	ServiceName     string
+	Environment     string
 }
 
 type App struct {
 	db              *sql.DB
 	config          Config
+	logger          *zap.Logger
 	requestCount    atomic.Uint64
 	requestFailures atomic.Uint64
 	totalLatencyMs  atomic.Uint64
+	relayTicker     *time.Ticker
+	relayStop       chan struct{}
+	telemetryShutdown func(context.Context) error
 }
 
 type Actor struct {
@@ -55,8 +64,34 @@ type Problem struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-func NewApp(db *sql.DB, config Config) *App {
-	return &App{db: db, config: config}
+// querier abstracts *sql.DB and *sql.Conn so we can inject tenant-scoped connections.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+}
+
+type querierKey struct{}
+
+func NewApp(db *sql.DB, config Config, logger *zap.Logger) *App {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+
+	app := &App{db: db, config: config, logger: logger}
+
+	// Initialize telemetry if enabled
+	if config.EnableTelemetry {
+		shutdown, err := InitTelemetry(config.ServiceName, config.Environment, logger)
+		if err != nil {
+			logger.Error("failed to initialize telemetry", zap.Error(err))
+		} else {
+			app.telemetryShutdown = shutdown
+		}
+	}
+
+	return app
 }
 
 func (a *App) Bootstrap(ctx context.Context) error {
@@ -73,6 +108,37 @@ func (a *App) Bootstrap(ctx context.Context) error {
 	return nil
 }
 
+func (a *App) StartRelay(ctx context.Context) {
+	a.relayTicker = time.NewTicker(5 * time.Second)
+	a.relayStop = make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-a.relayTicker.C:
+				relayCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				a.relayOutbox(relayCtx)
+				cancel()
+			case <-a.relayStop:
+				return
+			}
+		}
+	}()
+}
+
+func (a *App) StopRelay() {
+	if a.relayTicker != nil {
+		a.relayTicker.Stop()
+		close(a.relayStop)
+	}
+}
+
+func (a *App) q(ctx context.Context) querier {
+	if q, ok := ctx.Value(querierKey{}).(querier); ok {
+		return q
+	}
+	return a.db
+}
+
 func (a *App) Router() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", a.handleLive)
@@ -80,11 +146,16 @@ func (a *App) Router() http.Handler {
 	mux.HandleFunc("GET /health/deep", a.handleDeepHealth)
 	mux.HandleFunc("GET /metrics", a.handleMetrics)
 	mux.HandleFunc("GET /version", a.handleVersion)
+	mux.HandleFunc("POST /auth/login", a.handleLogin)
 	mux.HandleFunc("GET /auth/personas", a.withActor(a.handlePersonas))
 	mux.HandleFunc("GET /permissions/check", a.withActor(a.handlePermissionCheck))
 	mux.HandleFunc("GET /objects/{type}/{id}/timeline", a.withActor(a.handleObjectTimeline))
 	mux.HandleFunc("GET /objects/{type}/{id}/summary", a.withActor(a.handleObjectSummary))
 	mux.HandleFunc("GET /dashboard/executive", a.withActor(a.handleExecutiveDashboard))
+	mux.HandleFunc("GET /dashboard/risk", a.withActor(a.handleRiskDashboard))
+	mux.HandleFunc("GET /dashboard/compliance", a.withActor(a.handleComplianceDashboard))
+	mux.HandleFunc("GET /dashboard/audit", a.withActor(a.handleAuditDashboard))
+	mux.HandleFunc("GET /dashboard/control", a.withActor(a.handleControlDashboard))
 	mux.HandleFunc("GET /tasks", a.withActor(a.handleTasks))
 	mux.HandleFunc("GET /search", a.withActor(a.handleSearch))
 	mux.HandleFunc("GET /risks", a.withActor(a.handleRisks))
@@ -127,13 +198,22 @@ func (a *App) Router() http.Handler {
 	mux.HandleFunc("POST /imports/{type}", a.withActor(a.handleImport))
 	mux.HandleFunc("POST /exports/{type}", a.withActor(a.handleExport))
 	mux.HandleFunc("POST /demo/reset", a.withActor(a.handleDemoReset))
-	return a.cors(a.logRequests(mux))
+
+	// Apply middleware chain
+	var handler http.Handler = mux
+	if a.config.EnableTelemetry {
+		handler = a.HTTPMiddleware(handler)
+	}
+	handler = a.cors(a.securityHeaders(a.panicRecovery(a.logRequests(handler))))
+
+	return handler
+}
 }
 
 func (a *App) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", a.config.CORSOrigin)
-		w.Header().Set("Access-Control-Allow-Headers", "content-type, x-persona-id, x-request-id, x-correlation-id")
+		w.Header().Set("Access-Control-Allow-Headers", "authorization, content-type, x-persona-id, x-request-id, x-correlation-id")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -143,14 +223,36 @@ func (a *App) cors(next http.Handler) http.Handler {
 	})
 }
 
+func (a *App) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) panicRecovery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				a.logger.Error("panic recovered",
+					zap.Any("error", rec),
+					zap.String("request_id", requestID(r)),
+					zap.String("path", r.URL.Path),
+				)
+				writeProblem(w, http.StatusInternalServerError, "Internal Error", "An unexpected error occurred")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (a *App) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(recorder, r)
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		a.relayOutbox(ctx)
-		cancel()
 		duration := time.Since(start).Milliseconds()
 		a.requestCount.Add(1)
 		a.totalLatencyMs.Add(uint64(duration))
@@ -162,14 +264,31 @@ func (a *App) logRequests(next http.Handler) http.Handler {
 		if corrID == "" {
 			corrID = reqID
 		}
-		fmt.Printf(`{"level":"info","service":"api","method":%q,"path":%q,"status":%d,"durationMs":%d,"requestId":%q,"correlationId":%q}`+"\n",
-			r.Method, r.URL.Path, recorder.status, duration, reqID, corrID)
+		a.logger.Info("request",
+			zap.String("method", r.Method),
+			zap.String("path", r.URL.Path),
+			zap.Int("status", recorder.status),
+			zap.Int64("durationMs", duration),
+			zap.String("requestId", reqID),
+			zap.String("correlationId", corrID),
+		)
 	})
 }
 
 func (a *App) withActor(next func(http.ResponseWriter, *http.Request, Actor)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		personaID := r.Header.Get("x-persona-id")
+		personaID := ""
+		if token := bearerToken(r); token != "" {
+			claims, err := a.verifyToken(token)
+			if err != nil {
+				writeProblem(w, http.StatusUnauthorized, "Invalid token", "Sign in again to continue.")
+				return
+			}
+			personaID = claims.Subject
+		}
+		if personaID == "" {
+			personaID = r.Header.Get("x-persona-id")
+		}
 		if personaID == "" {
 			personaID = "usr-admin"
 		}
@@ -178,7 +297,25 @@ func (a *App) withActor(next func(http.ResponseWriter, *http.Request, Actor)) ht
 			writeProblem(w, http.StatusUnauthorized, "Unknown persona", "Select a seeded demo persona.")
 			return
 		}
-		next(w, r, actor)
+		// RLS enforcement: reserve a dedicated connection, set tenant variable.
+		conn, err := a.db.Conn(r.Context())
+		if err != nil {
+			a.logger.Error("db connection failed", zap.Error(err))
+			writeProblem(w, http.StatusInternalServerError, "Database connection failed", err.Error())
+			return
+		}
+		if _, err := conn.ExecContext(r.Context(), `select set_config('app.current_tenant', $1, false)`, actor.TenantID); err != nil {
+			conn.Close()
+			a.logger.Error("rls setup failed", zap.Error(err))
+			writeProblem(w, http.StatusInternalServerError, "RLS setup failed", err.Error())
+			return
+		}
+		defer func() {
+			_, _ = conn.ExecContext(context.Background(), `select set_config('app.current_tenant', '', false)`)
+			conn.Close()
+		}()
+		ctx := context.WithValue(r.Context(), querierKey{}, querier(conn))
+		next(w, r.WithContext(ctx), actor)
 	}
 }
 

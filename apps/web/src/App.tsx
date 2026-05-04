@@ -27,6 +27,14 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { useLocation, useNavigate, Routes, Route } from "react-router-dom";
+import { ControlDetailPage } from "./pages/ControlDetailPage";
+import { RiskDetailPage } from "./pages/RiskDetailPage";
+import { FindingDetailPage } from "./pages/FindingDetailPage";
+import { IssueDetailPage } from "./pages/IssueDetailPage";
+import { ObligationDetailPage } from "./pages/ObligationDetailPage";
+import { AuditTestDetailPage } from "./pages/AuditTestDetailPage";
+import { EvidenceDetailPage } from "./pages/EvidenceDetailPage";
 import {
   ActionPlan,
   ApiError,
@@ -50,7 +58,8 @@ import {
   Task,
   apiGet,
   apiPatch,
-  apiPost
+  apiPost,
+  login
 } from "./api";
 
 type ViewKey =
@@ -125,8 +134,45 @@ const viewMeta: Record<ViewKey, { title: string; eyebrow: string }> = {
   dataops: { title: "Data Operations", eyebrow: "Import, export and reset" }
 };
 
+const pathByView: Record<ViewKey, string> = {
+  command: "/",
+  tasks: "/tasks",
+  controls: "/controls",
+  compliance: "/compliance",
+  evidence: "/evidence",
+  audit: "/audit",
+  issues: "/issues",
+  relationships: "/relationships",
+  events: "/events",
+  dataops: "/dataops"
+};
+
+const viewByPath: Record<string, ViewKey> = {
+  "/": "command",
+  "/tasks": "tasks",
+  "/controls": "controls",
+  "/compliance": "compliance",
+  "/evidence": "evidence",
+  "/audit": "audit",
+  "/issues": "issues",
+  "/relationships": "relationships",
+  "/events": "events",
+  "/dataops": "dataops"
+};
+
 export function App() {
-  const [activeView, setActiveView] = useState<ViewKey>("command");
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [activeView, setActiveViewState] = useState<ViewKey>(viewByPath[location.pathname] ?? "command");
+  const setActiveView = useCallback((view: ViewKey) => {
+    setActiveViewState(view);
+    navigate(pathByView[view]);
+  }, [navigate]);
+  useEffect(() => {
+    const view = viewByPath[location.pathname];
+    if (view) setActiveViewState(view);
+    window.scrollTo({ top: 0, left: 0 });
+  }, [location.pathname]);
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [personaId, setPersonaId] = useState("usr-admin");
   const [state, setState] = useState<LoadState>(emptyLoadState);
@@ -232,6 +278,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    login(personaId).catch((err) => setError(err.message));
+  }, [personaId]);
+
+  useEffect(() => {
     load().catch((err) => setError(err.message));
   }, [load]);
 
@@ -324,6 +374,14 @@ export function App() {
           ))}
         </nav>
 
+        <button type="button" className="task-widget" onClick={() => setActiveView("tasks")}>
+          <span>Open work</span>
+          <strong>{state.tasks.filter((item) => item.status === "Open").length}</strong>
+          {state.tasks.filter((item) => item.status === "Open").slice(0, 2).map((task) => (
+            <small key={task.id}>{task.title}</small>
+          ))}
+        </button>
+
         <div className="persona-card">
           <label htmlFor="persona">Persona</label>
           <select
@@ -392,6 +450,16 @@ export function App() {
           </div>
         )}
 
+        <Routes>
+          <Route path="/controls/:id" element={<ControlDetailPage personaId={personaId} />} />
+          <Route path="/risks/:id" element={<RiskDetailPage personaId={personaId} />} />
+          <Route path="/findings/:id" element={<FindingDetailPage personaId={personaId} />} />
+          <Route path="/issues/:id" element={<IssueDetailPage personaId={personaId} />} />
+          <Route path="/obligations/:id" element={<ObligationDetailPage personaId={personaId} />} />
+          <Route path="/audit-tests/:id" element={<AuditTestDetailPage personaId={personaId} />} />
+          <Route path="/evidence/:id" element={<EvidenceDetailPage personaId={personaId} />} />
+          <Route path="*" element={(
+            <>
         {activeView === "command" && (
           <CommandCenter
             state={state}
@@ -545,6 +613,9 @@ export function App() {
             })}
           />
         )}
+            </>
+          )} />
+        </Routes>
       </main>
     </div>
   );
@@ -717,6 +788,7 @@ function RisksControlsView({
   updateRisk: () => void;
   updateControl: () => void;
 }) {
+  const navigate = useNavigate();
   return (
     <div className="content-page">
       <section className="workspace-grid wide-left">
@@ -782,6 +854,10 @@ function RisksControlsView({
                   </div>
                 )}
                 <div className="record-actions">
+                  <button className="primary-button" type="button" disabled={busy} onClick={() => navigate(`/controls/${selectedControl.id}`)}>
+                    <ArrowRight size={16} />
+                    Open Full Detail
+                  </button>
                   <button className="secondary-button" disabled={busy} onClick={updateControl}>
                     <CheckCircle2 size={16} />
                     Mark Mostly Effective
@@ -829,6 +905,10 @@ function RisksControlsView({
               <button className="secondary-button" disabled={busy || !selectedRisk} onClick={updateRisk}>
                 <CheckCircle2 size={16} />
                 Monitor Risk
+              </button>
+              <button className="secondary-button" disabled={busy || !selectedRisk} onClick={() => selectedRisk && navigate(`/risks/${selectedRisk.id}`)}>
+                <ArrowRight size={16} />
+                Open Risk
               </button>
               <button className="secondary-button" disabled={busy || !selectedControl} onClick={updateControl}>
                 <CheckCircle2 size={16} />

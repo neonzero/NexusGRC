@@ -46,6 +46,24 @@ paths:
       responses:
         "200":
           description: Persona list
+  /auth/login:
+    post:
+      summary: Issue a local demo JWT for a persona
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                personaId:
+                  type: string
+                  default: usr-admin
+      responses:
+        "200":
+          description: Bearer token and persona details
+        "401":
+          $ref: "#/components/responses/Problem"
   /permissions/check:
     get:
       summary: Check embedded RBAC/ABAC permission
@@ -94,6 +112,38 @@ paths:
       responses:
         "200":
           description: Cross-module dashboard state
+  /dashboard/risk:
+    get:
+      summary: Risk management dashboard
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Risk-specific metrics and analytics
+  /dashboard/compliance:
+    get:
+      summary: Compliance management dashboard
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Compliance obligation metrics and coverage
+  /dashboard/audit:
+    get:
+      summary: Audit testing dashboard
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Audit testing results and findings
+  /dashboard/control:
+    get:
+      summary: Control management dashboard
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Control health and effectiveness metrics
   /tasks:
     get:
       summary: Persona-aware task inbox
@@ -119,9 +169,14 @@ paths:
       summary: Risk register
       parameters:
         - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/OrderBy"
+        - $ref: "#/components/parameters/OrderDir"
+        - $ref: "#/components/parameters/Search"
       responses:
         "200":
-          description: Risks visible to persona
+          description: Paginated risk list with filtering
     post:
       summary: Create risk
       parameters:
@@ -130,10 +185,22 @@ paths:
         "201":
           description: Risk created
   /risks/{id}:
+    get:
+      summary: Risk detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Risk visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
     patch:
       summary: Update risk status
       parameters:
         - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
         - $ref: "#/components/parameters/ID"
       responses:
         "200":
@@ -143,9 +210,14 @@ paths:
       summary: Shared control library
       parameters:
         - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/OrderBy"
+        - $ref: "#/components/parameters/OrderDir"
+        - $ref: "#/components/parameters/Search"
       responses:
         "200":
-          description: Controls visible to persona
+          description: Paginated control list with filtering
     post:
       summary: Create shared control
       parameters:
@@ -154,10 +226,22 @@ paths:
         "201":
           description: Control created
   /controls/{id}:
+    get:
+      summary: Control detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Control visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
     patch:
       summary: Update control status or effectiveness
       parameters:
         - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
         - $ref: "#/components/parameters/ID"
       responses:
         "200":
@@ -335,14 +419,31 @@ paths:
       responses:
         "200":
           description: Finding list
+  /findings/{id}:
+    get:
+      summary: Finding detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Finding visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
   /issues:
     get:
       summary: Issues visible to persona
       parameters:
         - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+        - $ref: "#/components/parameters/OrderBy"
+        - $ref: "#/components/parameters/OrderDir"
+        - $ref: "#/components/parameters/Search"
       responses:
         "200":
-          description: Issue list
+          description: Paginated issue list with filtering
   /issues/{id}:
     patch:
       summary: Update issue status
@@ -436,6 +537,12 @@ components:
       schema:
         type: string
         default: usr-admin
+    Authorization:
+      name: Authorization
+      in: header
+      schema:
+        type: string
+        example: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
     ID:
       name: id
       in: path
@@ -448,6 +555,44 @@ components:
       required: true
       schema:
         type: string
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        default: 1
+        minimum: 1
+      description: Page number for pagination
+    PerPage:
+      name: perPage
+      in: query
+      schema:
+        type: integer
+        default: 50
+        minimum: 1
+        maximum: 500
+      description: Number of items per page
+    OrderBy:
+      name: orderBy
+      in: query
+      schema:
+        type: string
+        default: title
+      description: Field to order by
+    OrderDir:
+      name: orderDir
+      in: query
+      schema:
+        type: string
+        default: ASC
+        enum: [ASC, DESC]
+      description: Sort direction
+    Search:
+      name: search
+      in: query
+      schema:
+        type: string
+      description: Full-text search query
   responses:
     Problem:
       description: RFC 7807 problem details

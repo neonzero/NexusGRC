@@ -15,7 +15,7 @@ func (a *App) handlePermissionCheck(w http.ResponseWriter, r *http.Request, acto
 	region := r.URL.Query().Get("region")
 	ownerID := r.URL.Query().Get("ownerId")
 	sensitivity := r.URL.Query().Get("sensitivity")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Permission check failed", err.Error())
 		return
@@ -29,7 +29,7 @@ func (a *App) handlePermissionCheck(w http.ResponseWriter, r *http.Request, acto
 func (a *App) handleObjectTimeline(w http.ResponseWriter, r *http.Request, actor Actor) {
 	objectType := r.PathValue("type")
 	objectID := r.PathValue("id")
-	rows, err := a.db.QueryContext(r.Context(), `select e.id, e.event_type, e.aggregate_type, e.aggregate_id, coalesce(u.name,e.actor_id), e.payload, e.occurred_at::text
+	rows, err := a.q(r.Context()).QueryContext(r.Context(), `select e.id, e.event_type, e.aggregate_type, e.aggregate_id, coalesce(u.name,e.actor_id), e.payload, e.occurred_at::text
 		from events e left join users u on u.id=e.actor_id
 		where e.tenant_id=$1 and e.aggregate_type=$2 and e.aggregate_id=$3
 		order by e.occurred_at desc limit 100`, actor.TenantID, objectType, objectID)
@@ -51,9 +51,9 @@ func (a *App) handleObjectSummary(w http.ResponseWriter, r *http.Request, actor 
 		return
 	}
 	var relationships, events, tasks int
-	_ = a.db.QueryRowContext(r.Context(), `select count(*) from relationships where tenant_id=$1 and (source_id=$2 or target_id=$2)`, actor.TenantID, objectID).Scan(&relationships)
-	_ = a.db.QueryRowContext(r.Context(), `select count(*) from events where tenant_id=$1 and aggregate_type=$2 and aggregate_id=$3`, actor.TenantID, objectType, objectID).Scan(&events)
-	_ = a.db.QueryRowContext(r.Context(), `select count(*) from tasks where tenant_id=$1 and object_type=$2 and object_id=$3 and status='Open'`, actor.TenantID, objectType, objectID).Scan(&tasks)
+	_ = a.q(r.Context()).QueryRowContext(r.Context(), `select count(*) from relationships where tenant_id=$1 and (source_id=$2 or target_id=$2)`, actor.TenantID, objectID).Scan(&relationships)
+	_ = a.q(r.Context()).QueryRowContext(r.Context(), `select count(*) from events where tenant_id=$1 and aggregate_type=$2 and aggregate_id=$3`, actor.TenantID, objectType, objectID).Scan(&events)
+	_ = a.q(r.Context()).QueryRowContext(r.Context(), `select count(*) from tasks where tenant_id=$1 and object_type=$2 and object_id=$3 and status='Open'`, actor.TenantID, objectType, objectID).Scan(&tasks)
 	writeJSON(w, http.StatusOK, map[string]any{"objectType": objectType, "id": objectID, "title": title, "relationshipCount": relationships, "eventCount": events, "openTaskCount": tasks}, nil)
 }
 
@@ -63,7 +63,7 @@ func (a *App) handleEvidenceUploadURL(w http.ResponseWriter, r *http.Request, ac
 		writeProblem(w, http.StatusNotFound, "Evidence not found", "The evidence item is not visible to this persona.")
 		return
 	}
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Upload URL failed", err.Error())
 		return
@@ -90,7 +90,7 @@ func (a *App) handleEvidenceDownloadURL(w http.ResponseWriter, r *http.Request, 
 		writeProblem(w, http.StatusNotFound, "Evidence not found", "The evidence item is not visible to this persona.")
 		return
 	}
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Download URL failed", err.Error())
 		return
@@ -117,7 +117,7 @@ type evidenceAccess struct {
 func (a *App) lookupEvidenceAccess(r *http.Request, actor Actor) (evidenceAccess, error) {
 	id := r.PathValue("id")
 	var item evidenceAccess
-	err := a.db.QueryRowContext(r.Context(), `select id, file_name, sensitivity, owner_id, region, storage_bucket, coalesce(storage_key,''), version
+	err := a.q(r.Context()).QueryRowContext(r.Context(), `select id, file_name, sensitivity, owner_id, region, storage_bucket, coalesce(storage_key,''), version
 		from evidence where tenant_id=$1 and id=$2 and ($3='Global' or region=$3)`, actor.TenantID, id, actor.Region).
 		Scan(&item.id, &item.fileName, &item.sensitivity, &item.ownerID, &item.region, &item.bucket, &item.storageKey, &item.version)
 	if err != nil {

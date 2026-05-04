@@ -46,6 +46,24 @@ paths:
       responses:
         "200":
           description: Persona list
+  /auth/login:
+    post:
+      summary: Issue a local demo JWT for a persona
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                personaId:
+                  type: string
+                  default: usr-admin
+      responses:
+        "200":
+          description: Bearer token and persona details
+        "401":
+          $ref: "#/components/responses/Problem"
   /permissions/check:
     get:
       summary: Check embedded RBAC/ABAC permission
@@ -130,10 +148,22 @@ paths:
         "201":
           description: Risk created
   /risks/{id}:
+    get:
+      summary: Risk detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Risk visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
     patch:
       summary: Update risk status
       parameters:
         - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
         - $ref: "#/components/parameters/ID"
       responses:
         "200":
@@ -154,10 +184,22 @@ paths:
         "201":
           description: Control created
   /controls/{id}:
+    get:
+      summary: Control detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Control visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
     patch:
       summary: Update control status or effectiveness
       parameters:
         - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
         - $ref: "#/components/parameters/ID"
       responses:
         "200":
@@ -335,6 +377,18 @@ paths:
       responses:
         "200":
           description: Finding list
+  /findings/{id}:
+    get:
+      summary: Finding detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Finding visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
   /issues:
     get:
       summary: Issues visible to persona
@@ -436,6 +490,12 @@ components:
       schema:
         type: string
         default: usr-admin
+    Authorization:
+      name: Authorization
+      in: header
+      schema:
+        type: string
+        example: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
     ID:
       name: id
       in: path

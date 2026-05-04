@@ -26,6 +26,9 @@ alter table if exists obligations add column if not exists valid_to timestamptz;
 alter table if exists obligations add column if not exists custom_fields jsonb not null default '{}';
 alter table if exists obligations add column if not exists search_vector tsvector;
 
+alter table if exists findings add column if not exists search_vector tsvector;
+alter table if exists issues add column if not exists search_vector tsvector;
+
 alter table if exists evidence add column if not exists storage_bucket text not null default 'nexusgrc-evidence';
 alter table if exists evidence add column if not exists storage_key text;
 alter table if exists evidence add column if not exists uploaded_by text;
@@ -71,3 +74,73 @@ create index if not exists idx_controls_search_vector on controls using gin(sear
 create index if not exists idx_obligations_search_vector on obligations using gin(search_vector);
 create index if not exists idx_findings_search_vector on findings using gin(search_vector);
 create index if not exists idx_issues_search_vector on issues using gin(search_vector);
+
+create or replace function nexusgrc_risk_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.description,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.category,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.exposure,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_risks_search_vector on risks;
+create trigger trg_risks_search_vector before insert or update of title, description, category, exposure on risks
+for each row execute function nexusgrc_risk_search_vector();
+
+create or replace function nexusgrc_control_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.description,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.type,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.effectiveness,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_controls_search_vector on controls;
+create trigger trg_controls_search_vector before insert or update of title, description, type, effectiveness on controls
+for each row execute function nexusgrc_control_search_vector();
+
+create or replace function nexusgrc_obligation_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.requirement,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.source,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.domain,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_obligations_search_vector on obligations;
+create trigger trg_obligations_search_vector before insert or update of title, requirement, source, domain on obligations
+for each row execute function nexusgrc_obligation_search_vector();
+
+create or replace function nexusgrc_finding_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.description,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.severity,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.status,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_findings_search_vector on findings;
+create trigger trg_findings_search_vector before insert or update of title, description, severity, status on findings
+for each row execute function nexusgrc_finding_search_vector();
+
+create or replace function nexusgrc_issue_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.description,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.severity,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.status,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_issues_search_vector on issues;
+create trigger trg_issues_search_vector before insert or update of title, description, severity, status on issues
+for each row execute function nexusgrc_issue_search_vector();

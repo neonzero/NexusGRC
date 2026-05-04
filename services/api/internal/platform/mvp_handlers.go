@@ -80,7 +80,7 @@ func (a *App) handleCreateRisk(w http.ResponseWriter, r *http.Request, actor Act
 	if req.ResidualScore == 0 {
 		req.ResidualScore = 8
 	}
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Create risk failed", err.Error())
 		return
@@ -113,14 +113,14 @@ func (a *App) handleUpdateRisk(w http.ResponseWriter, r *http.Request, actor Act
 		return
 	}
 	id := r.PathValue("id")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Update risk failed", err.Error())
 		return
 	}
 	defer tx.Rollback()
 	var region string
-	if err := tx.QueryRowContext(r.Context(), `select region from risks where tenant_id=$1 and id=$2`, actor.TenantID, id).Scan(&region); err != nil {
+	if err := tx.QueryRowContext(r.Context(), `select region from risks where tenant_id=$1 and id=$2 and deleted_at is null and (valid_from is null or valid_from <= now()) and (valid_to is null or valid_to >= now())`, actor.TenantID, id).Scan(&region); err != nil {
 		writeProblem(w, http.StatusNotFound, "Risk not found", "Risk is not visible.")
 		return
 	}
@@ -129,7 +129,7 @@ func (a *App) handleUpdateRisk(w http.ResponseWriter, r *http.Request, actor Act
 		return
 	}
 	status := fallback(req.Status, "Monitored")
-	_, err = tx.ExecContext(r.Context(), `update risks set status=$3, updated_at=now(), version=version+1 where tenant_id=$1 and id=$2`, actor.TenantID, id, status)
+	_, err = tx.ExecContext(r.Context(), `update risks set status=$3, updated_at=now(), version=version+1 where tenant_id=$1 and id=$2 and deleted_at is null`, actor.TenantID, id, status)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Update risk failed", err.Error())
 		return
@@ -149,7 +149,7 @@ func (a *App) handleCreateControl(w http.ResponseWriter, r *http.Request, actor 
 	req.Type = fallback(req.Type, "Preventive")
 	req.Frequency = fallback(req.Frequency, "Monthly")
 	req.Automation = fallback(req.Automation, "Manual")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Create control failed", err.Error())
 		return
@@ -182,14 +182,14 @@ func (a *App) handleUpdateControl(w http.ResponseWriter, r *http.Request, actor 
 		return
 	}
 	id := r.PathValue("id")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Update control failed", err.Error())
 		return
 	}
 	defer tx.Rollback()
 	var region, owner string
-	if err := tx.QueryRowContext(r.Context(), `select region, owner_id from controls where tenant_id=$1 and id=$2`, actor.TenantID, id).Scan(&region, &owner); err != nil {
+	if err := tx.QueryRowContext(r.Context(), `select region, owner_id from controls where tenant_id=$1 and id=$2 and deleted_at is null and (valid_from is null or valid_from <= now()) and (valid_to is null or valid_to >= now())`, actor.TenantID, id).Scan(&region, &owner); err != nil {
 		writeProblem(w, http.StatusNotFound, "Control not found", "Control is not visible.")
 		return
 	}
@@ -199,7 +199,7 @@ func (a *App) handleUpdateControl(w http.ResponseWriter, r *http.Request, actor 
 	}
 	status := fallback(req.Status, "Active")
 	effectiveness := fallback(req.Effectiveness, "Mostly effective")
-	_, err = tx.ExecContext(r.Context(), `update controls set status=$3, effectiveness=$4, updated_at=now(), version=version+1 where tenant_id=$1 and id=$2`, actor.TenantID, id, status, effectiveness)
+	_, err = tx.ExecContext(r.Context(), `update controls set status=$3, effectiveness=$4, updated_at=now(), version=version+1 where tenant_id=$1 and id=$2 and deleted_at is null`, actor.TenantID, id, status, effectiveness)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Update control failed", err.Error())
 		return
@@ -219,7 +219,7 @@ func (a *App) handleCreateObligation(w http.ResponseWriter, r *http.Request, act
 	req.Source = fallback(req.Source, "Internal Policy")
 	req.Domain = fallback(req.Domain, "Compliance")
 	req.Jurisdiction = fallback(req.Jurisdiction, "Global")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Create obligation failed", err.Error())
 		return
@@ -252,14 +252,14 @@ func (a *App) handleUpdateObligation(w http.ResponseWriter, r *http.Request, act
 		return
 	}
 	id := r.PathValue("id")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Update obligation failed", err.Error())
 		return
 	}
 	defer tx.Rollback()
 	var region string
-	if err := tx.QueryRowContext(r.Context(), `select region from obligations where tenant_id=$1 and id=$2`, actor.TenantID, id).Scan(&region); err != nil {
+	if err := tx.QueryRowContext(r.Context(), `select region from obligations where tenant_id=$1 and id=$2 and deleted_at is null and (valid_from is null or valid_from <= now()) and (valid_to is null or valid_to >= now())`, actor.TenantID, id).Scan(&region); err != nil {
 		writeProblem(w, http.StatusNotFound, "Obligation not found", "Obligation is not visible.")
 		return
 	}
@@ -269,7 +269,7 @@ func (a *App) handleUpdateObligation(w http.ResponseWriter, r *http.Request, act
 	}
 	status := fallback(req.Status, "Mapped")
 	coverage := fallback(req.Coverage, "Covered")
-	_, err = tx.ExecContext(r.Context(), `update obligations set status=$3, coverage=$4, updated_at=now(), version=version+1 where tenant_id=$1 and id=$2`, actor.TenantID, id, status, coverage)
+	_, err = tx.ExecContext(r.Context(), `update obligations set status=$3, coverage=$4, updated_at=now(), version=version+1 where tenant_id=$1 and id=$2 and deleted_at is null`, actor.TenantID, id, status, coverage)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Update obligation failed", err.Error())
 		return
@@ -292,7 +292,7 @@ func (a *App) handleCreateRelationship(w http.ResponseWriter, r *http.Request, a
 	if req.Metadata == nil {
 		req.Metadata = map[string]any{"createdFrom": "mvp-workbench"}
 	}
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Create relationship failed", err.Error())
 		return
@@ -317,7 +317,7 @@ func (a *App) handleCreateRelationship(w http.ResponseWriter, r *http.Request, a
 
 func (a *App) handleApproveRelationship(w http.ResponseWriter, r *http.Request, actor Actor) {
 	id := r.PathValue("id")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Approve relationship failed", err.Error())
 		return
@@ -367,7 +367,7 @@ func (a *App) handleCreateEvidence(w http.ResponseWriter, r *http.Request, actor
 	req.Description = fallback(req.Description, "Evidence metadata created during MVP testing.")
 	req.FileName = fallback(req.FileName, "evidence-note.pdf")
 	req.Sensitivity = fallback(req.Sensitivity, "Internal")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Create evidence failed", err.Error())
 		return
@@ -391,7 +391,7 @@ func (a *App) handleCreateEvidence(w http.ResponseWriter, r *http.Request, actor
 }
 
 func (a *App) handleRCSAList(w http.ResponseWriter, r *http.Request, actor Actor) {
-	rows, err := a.db.QueryContext(r.Context(), `select r.id, c.title, coalesce(u.name,''), r.status, r.rating, r.due_at::text
+	rows, err := a.q(r.Context()).QueryContext(r.Context(), `select r.id, c.title, coalesce(u.name,''), r.status, r.rating, r.due_at::text
 		from rcsa_assessments r join controls c on c.id=r.control_id left join users u on u.id=r.assigned_to
 		where r.tenant_id=$1 and ($2='Global' or c.region=$2) order by r.due_at`, actor.TenantID, actor.Region)
 	if err != nil {
@@ -416,7 +416,7 @@ func (a *App) handleCreateAuditEngagement(w http.ResponseWriter, r *http.Request
 	req.Title = fallback(req.Title, "New audit engagement")
 	req.Scope = fallback(req.Scope, "Audit engagement created during MVP testing.")
 	req.RiskBasedReason = fallback(req.RiskBasedReason, "Risk-based planning from current control and risk state.")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Create engagement failed", err.Error())
 		return
@@ -450,7 +450,7 @@ func (a *App) handleCreateAuditTest(w http.ResponseWriter, r *http.Request, acto
 	req.Title = fallback(req.Title, "New audit test")
 	req.Procedure = fallback(req.Procedure, "Inspect evidence and document a conclusion.")
 	req.RequestedEvidence = fallback(req.RequestedEvidence, "Relevant control evidence.")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Create audit test failed", err.Error())
 		return
@@ -483,7 +483,7 @@ func (a *App) handleUpdateIssue(w http.ResponseWriter, r *http.Request, actor Ac
 	}
 	id := r.PathValue("id")
 	status := fallback(req.Status, "Closed")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Update issue failed", err.Error())
 		return
@@ -515,7 +515,7 @@ func (a *App) handleUpdateActionPlan(w http.ResponseWriter, r *http.Request, act
 	}
 	id := r.PathValue("id")
 	status := fallback(req.Status, "Completed")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Update action failed", err.Error())
 		return
@@ -542,7 +542,7 @@ func (a *App) handleUpdateActionPlan(w http.ResponseWriter, r *http.Request, act
 
 func (a *App) handleCompleteTask(w http.ResponseWriter, r *http.Request, actor Actor) {
 	id := r.PathValue("id")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Complete task failed", err.Error())
 		return
@@ -568,7 +568,7 @@ func (a *App) handleCompleteTask(w http.ResponseWriter, r *http.Request, actor A
 }
 
 func (a *App) handlePolicyDecisions(w http.ResponseWriter, r *http.Request, actor Actor) {
-	rows, err := a.db.QueryContext(r.Context(), `select p.id, coalesce(u.name,p.actor_id), p.action, p.object_type, p.object_id, p.decision, p.reason, p.created_at::text
+	rows, err := a.q(r.Context()).QueryContext(r.Context(), `select p.id, coalesce(u.name,p.actor_id), p.action, p.object_type, p.object_id, p.decision, p.reason, p.created_at::text
 		from policy_decisions p left join users u on u.id=p.actor_id where p.tenant_id=$1 order by p.created_at desc limit 100`, actor.TenantID)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Policy decision query failed", err.Error())
@@ -586,7 +586,7 @@ func (a *App) handlePolicyDecisions(w http.ResponseWriter, r *http.Request, acto
 
 func (a *App) handleImport(w http.ResponseWriter, r *http.Request, actor Actor) {
 	importType := r.PathValue("type")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Import failed", err.Error())
 		return
@@ -620,7 +620,7 @@ func (a *App) handleImport(w http.ResponseWriter, r *http.Request, actor Actor) 
 
 func (a *App) handleExport(w http.ResponseWriter, r *http.Request, actor Actor) {
 	exportType := r.PathValue("type")
-	tx, err := a.db.BeginTx(r.Context(), nil)
+	tx, err := a.q(r.Context()).BeginTx(r.Context(), nil)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Export failed", err.Error())
 		return

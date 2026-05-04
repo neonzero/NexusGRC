@@ -107,6 +107,7 @@ export type Finding = {
   control: string;
   risk: string;
   obligation: string;
+  auditTest?: string;
 };
 export type Issue = {
   id: string;
@@ -140,6 +141,7 @@ export type AuditTest = {
   status: string;
   region: string;
   control: string;
+  controlId?: string;
 };
 export type AuditEngagement = {
   id: string;
@@ -206,9 +208,29 @@ export class ApiError extends Error {
   }
 }
 
+let accessToken = "";
+
+export function setAccessToken(token: string) {
+  accessToken = token;
+}
+
+export async function login(personaId: string): Promise<{ accessToken: string; expiresAt: string; persona: Persona }> {
+  const response = await fetch(`${API_BASE_URL}/auth/login`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-persona-id": personaId
+    },
+    body: JSON.stringify({ personaId })
+  });
+  const payload = await readResponse<{ accessToken: string; expiresAt: string; persona: Persona }>(response);
+  setAccessToken(payload.accessToken);
+  return payload;
+}
+
 export async function apiGet<T>(path: string, personaId: string): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "x-persona-id": personaId }
+    headers: authHeaders(personaId)
   });
   return readResponse<T>(response);
 }
@@ -218,7 +240,7 @@ export async function apiPost<T>(path: string, personaId: string, body?: unknown
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-persona-id": personaId
+      ...authHeaders(personaId)
     },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
@@ -230,11 +252,18 @@ export async function apiPatch<T>(path: string, personaId: string, body?: unknow
     method: "PATCH",
     headers: {
       "content-type": "application/json",
-      "x-persona-id": personaId
+      ...authHeaders(personaId)
     },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   return readResponse<T>(response);
+}
+
+function authHeaders(personaId: string): HeadersInit {
+  return {
+    "x-persona-id": personaId,
+    ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {})
+  };
 }
 
 async function readResponse<T>(response: Response): Promise<T> {

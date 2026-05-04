@@ -414,6 +414,108 @@ create index if not exists idx_controls_search_vector on controls using gin(sear
 create index if not exists idx_obligations_search_vector on obligations using gin(search_vector);
 create index if not exists idx_findings_search_vector on findings using gin(search_vector);
 create index if not exists idx_issues_search_vector on issues using gin(search_vector);
+
+create or replace function nexusgrc_risk_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.description,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.category,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.exposure,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_risks_search_vector on risks;
+create trigger trg_risks_search_vector before insert or update of title, description, category, exposure on risks
+for each row execute function nexusgrc_risk_search_vector();
+
+create or replace function nexusgrc_control_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.description,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.type,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.effectiveness,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_controls_search_vector on controls;
+create trigger trg_controls_search_vector before insert or update of title, description, type, effectiveness on controls
+for each row execute function nexusgrc_control_search_vector();
+
+create or replace function nexusgrc_obligation_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.requirement,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.source,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.domain,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_obligations_search_vector on obligations;
+create trigger trg_obligations_search_vector before insert or update of title, requirement, source, domain on obligations
+for each row execute function nexusgrc_obligation_search_vector();
+
+create or replace function nexusgrc_finding_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.description,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.severity,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.status,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_findings_search_vector on findings;
+create trigger trg_findings_search_vector before insert or update of title, description, severity, status on findings
+for each row execute function nexusgrc_finding_search_vector();
+
+create or replace function nexusgrc_issue_search_vector() returns trigger as $$
+begin
+  new.search_vector :=
+    setweight(to_tsvector('english', coalesce(new.title,'')), 'A') ||
+    setweight(to_tsvector('english', coalesce(new.description,'')), 'B') ||
+    setweight(to_tsvector('english', coalesce(new.severity,'')), 'C') ||
+    setweight(to_tsvector('english', coalesce(new.status,'')), 'D');
+  return new;
+end;
+$$ language plpgsql;
+drop trigger if exists trg_issues_search_vector on issues;
+create trigger trg_issues_search_vector before insert or update of title, description, severity, status on issues
+for each row execute function nexusgrc_issue_search_vector();
+
+update risks set search_vector =
+  setweight(to_tsvector('english', coalesce(title,'')), 'A') ||
+  setweight(to_tsvector('english', coalesce(description,'')), 'B') ||
+  setweight(to_tsvector('english', coalesce(category,'')), 'C') ||
+  setweight(to_tsvector('english', coalesce(exposure,'')), 'D')
+where search_vector is null;
+update controls set search_vector =
+  setweight(to_tsvector('english', coalesce(title,'')), 'A') ||
+  setweight(to_tsvector('english', coalesce(description,'')), 'B') ||
+  setweight(to_tsvector('english', coalesce(type,'')), 'C') ||
+  setweight(to_tsvector('english', coalesce(effectiveness,'')), 'D')
+where search_vector is null;
+update obligations set search_vector =
+  setweight(to_tsvector('english', coalesce(title,'')), 'A') ||
+  setweight(to_tsvector('english', coalesce(requirement,'')), 'B') ||
+  setweight(to_tsvector('english', coalesce(source,'')), 'C') ||
+  setweight(to_tsvector('english', coalesce(domain,'')), 'D')
+where search_vector is null;
+update findings set search_vector =
+  setweight(to_tsvector('english', coalesce(title,'')), 'A') ||
+  setweight(to_tsvector('english', coalesce(description,'')), 'B') ||
+  setweight(to_tsvector('english', coalesce(severity,'')), 'C') ||
+  setweight(to_tsvector('english', coalesce(status,'')), 'D')
+where search_vector is null;
+update issues set search_vector =
+  setweight(to_tsvector('english', coalesce(title,'')), 'A') ||
+  setweight(to_tsvector('english', coalesce(description,'')), 'B') ||
+  setweight(to_tsvector('english', coalesce(severity,'')), 'C') ||
+  setweight(to_tsvector('english', coalesce(status,'')), 'D')
+where search_vector is null;
+
 alter table tenants enable row level security;
 alter table users enable row level security;
 alter table processes enable row level security;
@@ -435,19 +537,19 @@ alter table policy_decisions enable row level security;
 alter table imports enable row level security;
 alter table exports enable row level security;
 drop policy if exists tenant_isolation on users;
-create policy tenant_isolation on users using (tenant_id = current_setting('app.current_tenant', true) or current_setting('app.current_tenant', true) = '');
+create policy tenant_isolation on users using (tenant_id = current_setting('app.current_tenant', true));
 drop policy if exists tenant_isolation on processes;
-create policy tenant_isolation on processes using (tenant_id = current_setting('app.current_tenant', true) or current_setting('app.current_tenant', true) = '');
+create policy tenant_isolation on processes using (tenant_id = current_setting('app.current_tenant', true));
 drop policy if exists tenant_isolation on risks;
-create policy tenant_isolation on risks using (tenant_id = current_setting('app.current_tenant', true) or current_setting('app.current_tenant', true) = '');
+create policy tenant_isolation on risks using (tenant_id = current_setting('app.current_tenant', true));
 drop policy if exists tenant_isolation on controls;
-create policy tenant_isolation on controls using (tenant_id = current_setting('app.current_tenant', true) or current_setting('app.current_tenant', true) = '');
+create policy tenant_isolation on controls using (tenant_id = current_setting('app.current_tenant', true));
 drop policy if exists tenant_isolation on obligations;
-create policy tenant_isolation on obligations using (tenant_id = current_setting('app.current_tenant', true) or current_setting('app.current_tenant', true) = '');
+create policy tenant_isolation on obligations using (tenant_id = current_setting('app.current_tenant', true));
 drop policy if exists tenant_isolation on relationships;
-create policy tenant_isolation on relationships using (tenant_id = current_setting('app.current_tenant', true) or current_setting('app.current_tenant', true) = '');
+create policy tenant_isolation on relationships using (tenant_id = current_setting('app.current_tenant', true));
 drop policy if exists tenant_isolation on evidence;
-create policy tenant_isolation on evidence using (tenant_id = current_setting('app.current_tenant', true) or current_setting('app.current_tenant', true) = '');
+create policy tenant_isolation on evidence using (tenant_id = current_setting('app.current_tenant', true));
 drop policy if exists tenant_isolation on events;
-create policy tenant_isolation on events using (tenant_id = current_setting('app.current_tenant', true) or current_setting('app.current_tenant', true) = '');
+create policy tenant_isolation on events using (tenant_id = current_setting('app.current_tenant', true));
 `
