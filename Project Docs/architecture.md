@@ -1,31 +1,23 @@
 ---
 name: architecture
 description: Architecture decisions for Unified GRC Platform
-version: 1.0.0
-created: 2026-05-02
-completedAt: 2026-05-02
+version: 1.1.0
+updated: 2026-05-02
 project_name: Unified GRC Platform
-project_root: /home/ahmed
-output_folder: /home/ahmed/_bmad/bmm/output
-planning_artifacts: /home/ahmed/planning_artifacts
-user_name: Ahmed Mohsen
 communication_language: en
 document_output_language: en
-user_skill_level: intermediate
-stepsCompleted: [1, 2, 3, 4, 5, 6, 7, 8]
 inputDocuments:
-  - /home/ahmed/NexusGRC/Project Docs/unified_grc_PRD.md
+  - Project Docs/unified_grc_PRD.md
+  - Project Docs/implementation_companion.md
 ---
 
 
 
 # Architecture Decision Document
 
-## WORKFLOW STATUS: COMPLETE
-All 8 steps of the BMAD Create Architecture workflow have been completed.
-
-
-_This document builds collaboratively through step-by-step discovery. Sections are appended as we work through each architectural decision together._
+> **Note:** This document was generated via the BMAD Create Architecture workflow and subsequently refined to align with the Unified GRC PRD and Implementation Companion.
+>
+> _This document builds collaboratively through step-by-step discovery. Sections are appended as we work through each architectural decision together._
 
 ## Project Context Analysis
 
@@ -132,7 +124,7 @@ cd ..
 # Initialize backend Go modules
 cd backend
 go mod init github.com/neonzero/unified-grc-platform/backend
-go get github.com/volatiletech/sqlboiler  # or similar ORM - TODO: Replace with sqlc per companion
+go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
 cd ..
 
 # Initialize api-gateway
@@ -261,18 +253,18 @@ git commit -m 'Initial monorepo structure for Unified GRC Platform'
 ## Authentication & Security Decisions
 
 ### 1. Authentication Method
-**Decision**: Single Sign-On (SSO) with SAML/OIDC
-- Supports enterprise identity providers (Azure AD, Okta, PingIdentity, etc.)
-- Enables centralized user management and MFA
-- Reduces password fatigue and improves security posture
+**Decision**: JWT-based local authentication for MVP, with SSO/SAML/OIDC architecture prepared for post-MVP
+- MVP: Username/password or email-based JWT authentication with bcrypt-hashed passwords
+- Post-MVP: SAML/OIDC integration for enterprise identity providers (Azure AD, Okta, PingIdentity, etc.)
+- MFA readiness: Database schema and auth middleware designed to accommodate MFA enrollment and verification flows
+- Reduces password fatigue and improves security posture when SSO is activated
 
 ### 2. Authorization Patterns
-**Decision**: Centralized Authorization Service with OPA
-- Matches the technical architecture exactly
-- Better scalability for enterprise deployment
-- Centralized policy management and auditing
-- Supports complex ABAC decisions
-- Policy as code (Rego) for version control and testing
+**Decision**: Embedded authorization using Casbin or Oso for MVP, with a migration path to SpiceDB or OPA when policy scale demands a dedicated service
+- Casbin or Oso are embeddable in Go/Node.js and store policies in PostgreSQL, avoiding separate infrastructure in Week 1-2
+- Supports RBAC for coarse permissions and ABAC for object-level checks (ownership, assignment, region, sensitivity)
+- Policy as code with version control and testing
+- Migration path: Extract to SpiceDB (relationship-based permissions) or OPA (policy-as-code) when tenant count, policy complexity, or independent policy operations require a dedicated authorization service
 
 ### 3. Security Middleware & Practices
 **Decision**: Comprehensive Security Framework approach
@@ -321,18 +313,19 @@ git commit -m 'Initial monorepo structure for Unified GRC Platform'
 ### 5. Service Communication Patterns
 **Decision**: Hybrid Approach
 - Synchronous HTTP/REST for direct service requests (CRUD operations)
-- Asynchronous via Kafka/event bus for:
+- Asynchronous for MVP: In-process handlers + PostgreSQL-backed async workers using the transactional outbox pattern
   - Event publishing (business events, workflow events)
   - Notifications (email, in-app)
   - Data projections (search, reporting)
   - Cross-service updates that don't require immediate response
+- Extraction path: Introduce a Kafka-compatible event bus when real-time streaming, high-throughput projections, or external integrations justify the operational complexity
 
 ## Infrastructure & Deployment Decisions
 
 ### 1. Hosting Strategy
 **Decision**: Hybrid Approach
-- Managed services: Amazon RDS (PostgreSQL), S3 (storage), MSK (Kafka) or similar
-- Self-managed: Application services (Go backend, Node.js gateway) on ECS/EKS or EC2
+- Managed services: Amazon RDS (PostgreSQL), S3 (storage)
+- Self-managed: Application services (Go backend, Node.js gateway) on ECS/Fargate or EC2 for MVP; EKS when multi-service orchestration and auto-scaling justify Kubernetes complexity
 - This matches the technical architecture and provides operational simplicity
   for complex infrastructure while maintaining control over application logic
 
@@ -342,14 +335,6 @@ git commit -m 'Initial monorepo structure for Unified GRC Platform'
 - Reusable workflows for common patterns (build, test, deploy)
 - Good support for matrix testing and deployment strategies
 - Extensive marketplace for actions (security scanning, notifications, etc.)
-
-### 3. Deployment Strategy
-**Decision**: Blue/Green Deployments with Database Migration Strategy
-- Two identical environments (blue/green) behind load balancer
-- Switch traffic after successful deployment and health checks
-- Handle database migrations carefully (backward compatible, then cleanup)
-- Instant rollback capability if issues detected
-- Consider feature flags for finer-grained control within environments
 
 ## Monitoring & Observability Decisions
 
@@ -371,9 +356,9 @@ git commit -m 'Initial monorepo structure for Unified GRC Platform'
 
 ### 3. Tracing Strategy
 **Decision**: Comprehensive Distributed Tracing
-- Instrument all service boundaries (HTTP, gRPC, messaging)
-- Trace database queries, cache operations, external API calls
-- Use context propagation for async operations (Kafka consumers)
+- Instrument all service boundaries (HTTP, database, cache, messaging)
+- Trace database queries, cache operations, external API calls, and background job execution
+- Use context propagation for async operations (event relay workers, background jobs)
 - Sample at 100% for critical paths, lower sampling for high-volume ops
 
 
@@ -432,22 +417,21 @@ git commit -m 'Initial monorepo structure for Unified GRC Platform'
 - Integration with authentication via JWT in headers
 
 ### Concrete Feature Flags Approach
-**Decision**: Use Unleash or similar feature flag service with local fallback
-- MVP: Simple in-memory flag service with YAML configuration
-- Scaling path: Unleash hosted service or self-managed instance
-- Flag evaluation middleware in all services
-- Granular control: user-level, tenant-level, percentage-based rollouts
-- Integration with CI/CD for automated flag promotion
+**Decision**: Environment-variable-based feature flags for MVP
+- Simple on/off toggles via environment variables (e.g., `ENABLE_ADVANCED_ANALYTICS=true`)
+- Checked at application startup and exposed via a lightweight config package
+- No external infrastructure or service dependencies
+- Post-MVP extraction path: LaunchDarkly, Unleash, or similar when granular (user-level, tenant-level, percentage-based) rollouts are required
 
 ### 12-Week Vertical Slice Roadmap
-**Decision**: Focused MVP delivering end-to-end risk management workflow
-- Week 1-2: Project setup, authentication, shared kernel basics
-- Week 3-4: Control creation, basic risk assessment workflow
-- Week 5-6: Evidence collection, basic compliance mapping
-- Week 7-8: Audit lifecycle management, finding creation
-- Week 9-10: Remediation tracking, reporting basics
-- Week 11-12: Performance optimization, security hardening, feedback incorporation
-- Vertical slice: From risk identification to remediation tracking for one risk type
+**Decision**: Vertical slices that prove the integrated operating model before adding breadth
+- Week 1-2: Skeleton and Contracts — Monorepo, CI/CD, OpenAPI specs, local Docker Compose stack, seed data framework
+- Week 3-4: Control Plane — Control CRUD, lifecycle, effectiveness, unified relationship storage, control-to-risk linking, control-to-obligation mapping, basic authorization checks
+- Week 5-6: Risk and RCSA — Risk register, scoring, RCSA template/submission, issue creation from failed RCSA, risk dashboard
+- Week 7-8: Compliance and Gaps — Obligation library, obligation-to-control mapping approval, compliance assessment, gap detection, gap-to-issue creation
+- Week 9-10: Audit Lifecycle — Audit universe, engagement creation, test procedures, findings, finding-to-issue creation, audit dashboard
+- Week 11-12: Integration and Demo — Cross-module dashboards, event ledger visibility, killer demo data, end-to-end tests, performance baseline
+- Key principle: Build one complete cross-module user journey end to end before adding breadth
 
 ### Makefile / CLI Commands
 **Decision**: Standardized development workflow via Makefile

@@ -1,0 +1,17 @@
+drop trigger if exists trg_issues_search_vector on issues;
+drop trigger if exists trg_findings_search_vector on findings;
+drop trigger if exists trg_obligations_search_vector on obligations;
+drop trigger if exists trg_controls_search_vector on controls;
+drop trigger if exists trg_risks_search_vector on risks;
+drop function if exists nexusgrc_issue_search_vector();
+drop function if exists nexusgrc_finding_search_vector();
+drop function if exists nexusgrc_obligation_search_vector();
+drop function if exists nexusgrc_control_search_vector();
+drop function if exists nexusgrc_risk_search_vector();
+drop index if exists idx_issues_search_vector;
+drop index if exists idx_findings_search_vector;
+drop index if exists idx_obligations_search_vector;
+drop index if exists idx_controls_search_vector;
+drop index if exists idx_risks_search_vector;
+drop index if exists ux_relationships_active;
+drop table if exists event_handler_log;

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.local
+*.log
+tmp/
+.cache/
+playwright-report/
+test-results/
+artifacts/
+output/
+*.tsbuildinfo
+services/api/nexusgrc-api

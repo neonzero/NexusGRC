@@ -1,0 +1,526 @@
+openapi: 3.1.0
+info:
+  title: NexusGRC MVP Prototype API
+  version: 0.1.0
+  description: REST contract for the Vendor Payment Management vertical slice.
+servers:
+  - url: http://localhost:8080
+paths:
+  /health/live:
+    get:
+      summary: Liveness probe
+      responses:
+        "200":
+          description: API process is live
+  /health/ready:
+    get:
+      summary: Readiness probe
+      responses:
+        "200":
+          description: API and database are ready
+  /health/deep:
+    get:
+      summary: Dependency health probe
+      responses:
+        "200":
+          description: Database, Redis and MinIO checks are healthy
+        "503":
+          description: One or more dependencies are degraded
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      responses:
+        "200":
+          description: Prometheus text exposition
+  /version:
+    get:
+      summary: Build version
+      responses:
+        "200":
+          description: Version payload
+  /auth/personas:
+    get:
+      summary: Demo personas
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Persona list
+  /auth/login:
+    post:
+      summary: Issue a local demo JWT for a persona
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                personaId:
+                  type: string
+                  default: usr-admin
+      responses:
+        "200":
+          description: Bearer token and persona details
+        "401":
+          $ref: "#/components/responses/Problem"
+  /permissions/check:
+    get:
+      summary: Check embedded RBAC/ABAC permission
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: objectType
+          in: query
+          schema:
+            type: string
+        - name: objectId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Permission decision
+  /objects/{type}/{id}/summary:
+    get:
+      summary: Shared object summary
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ObjectType"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Object summary counts
+  /objects/{type}/{id}/timeline:
+    get:
+      summary: Shared object event timeline
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ObjectType"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Object-scoped audit events
+  /dashboard/executive:
+    get:
+      summary: Integrated executive dashboard
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Cross-module dashboard state
+  /tasks:
+    get:
+      summary: Persona-aware task inbox
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Workflow tasks
+  /search:
+    get:
+      summary: Permission-aware search
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - name: q
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Search results
+  /risks:
+    get:
+      summary: Risk register
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Risks visible to persona
+    post:
+      summary: Create risk
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "201":
+          description: Risk created
+  /risks/{id}:
+    get:
+      summary: Risk detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Risk visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
+    patch:
+      summary: Update risk status
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Risk updated
+  /controls:
+    get:
+      summary: Shared control library
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Controls visible to persona
+    post:
+      summary: Create shared control
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "201":
+          description: Control created
+  /controls/{id}:
+    get:
+      summary: Control detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Control visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
+    patch:
+      summary: Update control status or effectiveness
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Control updated
+  /controls/{id}/impact:
+    get:
+      summary: Control impact analysis
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Related risks, obligations, findings and issues
+  /obligations:
+    get:
+      summary: Compliance obligation library
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Obligations visible to persona
+    post:
+      summary: Create obligation
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "201":
+          description: Obligation created
+  /obligations/{id}:
+    patch:
+      summary: Update obligation status or coverage
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Obligation updated
+  /relationships:
+    get:
+      summary: Unified relationship graph records
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - name: sourceType
+          in: query
+          schema:
+            type: string
+        - name: sourceId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Relationship records
+    post:
+      summary: Create relationship
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "201":
+          description: Relationship created pending approval
+  /relationships/{id}/approve:
+    post:
+      summary: Approve relationship mapping
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Relationship approved
+  /evidence:
+    get:
+      summary: Evidence metadata
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Evidence items visible to persona
+    post:
+      summary: Create evidence metadata
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "201":
+          description: Evidence metadata created
+  /evidence/{id}/reuse:
+    post:
+      summary: Link reusable evidence to audit test
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Evidence reuse event created
+        "403":
+          $ref: "#/components/responses/Problem"
+  /evidence/{id}/upload-url:
+    post:
+      summary: Issue evidence upload URL
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Presigned-style upload URL
+        "403":
+          $ref: "#/components/responses/Problem"
+  /evidence/{id}/download-url:
+    post:
+      summary: Issue evidence download URL and log access
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Presigned-style download URL
+        "403":
+          $ref: "#/components/responses/Problem"
+  /rcsa/{id}/submit:
+    post:
+      summary: Submit RCSA and update control/risk/compliance state
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: RCSA submitted
+        "403":
+          $ref: "#/components/responses/Problem"
+  /audit-engagements:
+    get:
+      summary: Audit engagements
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Audit engagement list
+    post:
+      summary: Create audit engagement
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "201":
+          description: Audit engagement created
+  /audit-tests:
+    get:
+      summary: Audit tests
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Audit tests
+    post:
+      summary: Create audit test
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "201":
+          description: Audit test created
+  /audit-tests/{id}/fail:
+    post:
+      summary: Fail audit test and create finding, issue, action plan and events
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Finding, issue and action plan created
+        "403":
+          $ref: "#/components/responses/Problem"
+  /findings:
+    get:
+      summary: Findings visible to persona
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Finding list
+  /findings/{id}:
+    get:
+      summary: Finding detail
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Finding visible to persona
+        "404":
+          $ref: "#/components/responses/Problem"
+  /issues:
+    get:
+      summary: Issues visible to persona
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Issue list
+  /issues/{id}:
+    patch:
+      summary: Update issue status
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Issue updated
+  /action-plans:
+    get:
+      summary: Action plans visible to persona
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Action plan list
+  /action-plans/{id}:
+    patch:
+      summary: Update action plan status
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Action plan updated
+  /tasks/{id}/complete:
+    post:
+      summary: Complete workflow task
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Task completed
+  /events:
+    get:
+      summary: Event ledger
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Audit events
+  /policy-decisions:
+    get:
+      summary: Embedded authorization decision log
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Policy decisions
+  /imports/{type}:
+    post:
+      summary: Validate and commit prototype import
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Import completed
+  /exports/{type}:
+    post:
+      summary: Create logged export payload
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Export completed and logged
+  /demo/reset:
+    post:
+      summary: Reset the Vendor Payment Management demo data
+      parameters:
+        - $ref: "#/components/parameters/Persona"
+      responses:
+        "200":
+          description: Demo restored
+components:
+  parameters:
+    Persona:
+      name: x-persona-id
+      in: header
+      schema:
+        type: string
+        default: usr-admin
+    Authorization:
+      name: Authorization
+      in: header
+      schema:
+        type: string
+        example: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    ID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    ObjectType:
+      name: type
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Problem:
+      description: RFC 7807 problem details
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              type:
+                type: string
+              title:
+                type: string
+              status:
+                type: integer
+              detail:
+                type: string
